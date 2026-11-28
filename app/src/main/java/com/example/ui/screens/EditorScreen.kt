@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -319,7 +317,6 @@ fun EditorScreen(
           Modifier
             .fillMaxSize()
             .padding(innerPadding)
-            .imePadding()
       ) {
         Column(modifier = Modifier.fillMaxSize()) {
           if (!uiState.settings.isFocusMode) {
@@ -389,7 +386,6 @@ fun EditorScreen(
               onInsertSymbol = viewModel::insertSymbol,
               onStepCursor = viewModel::moveCursorStep,
               onOpenCustomize = { showSymbolCustomizer = true },
-              modifier = Modifier.navigationBarsPadding(),
             )
           }
         }
@@ -403,7 +399,6 @@ fun EditorScreen(
               Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
-                .navigationBarsPadding()
                 .clickable { viewModel.setFocusMode(false) }
                 .testTag("exit_focus_btn"),
           ) {

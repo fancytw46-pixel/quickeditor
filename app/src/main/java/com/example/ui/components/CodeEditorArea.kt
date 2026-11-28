@@ -161,8 +161,8 @@ fun CodeEditorArea(
       }
     }
 
-  // Auto-scroll vertically to keep cursor line visible when jumping via Go-To-Line or Find
-  LaunchedEffect(value.selection.start, textLayoutResult) {
+  // Auto-scroll vertically to keep cursor line visible when jumping or when keyboard resizes viewport
+  LaunchedEffect(value.selection.start, textLayoutResult, verticalScroll.viewportSize) {
     val layout = textLayoutResult ?: return@LaunchedEffect
     val transformedOffset =
       visualTransformation.filter(androidx.compose.ui.text.AnnotatedString(value.text))
