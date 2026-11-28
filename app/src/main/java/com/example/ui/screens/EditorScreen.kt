@@ -26,9 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -65,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.domain.engine.SyntaxHighlighter
+import com.example.domain.engine.SyntaxIssue
 import com.example.domain.engine.TextCaseMode
 import com.example.domain.model.CodeLanguage
 import com.example.ui.components.AboutVersionDialog
@@ -360,12 +366,26 @@ fun EditorScreen(
               activeMatchIndex = uiState.searchOptions.activeMatchIndex,
               foldBlocks = uiState.foldBlocks,
               foldedStartLines = activeTab?.foldedStartLines ?: emptySet(),
+              syntaxIssues = uiState.syntaxIssues,
               onToggleFold = viewModel::toggleFold,
               onPinchZoom = viewModel::scaleFontByPinch,
             )
           }
 
           if (!uiState.settings.isFocusMode) {
+            AnimatedVisibility(visible = uiState.syntaxIssues.isNotEmpty()) {
+              QuickFixBanner(
+                issues = uiState.syntaxIssues,
+                activeIndex = uiState.activeIssueIndex,
+                isReadOnly = activeTab?.isReadOnly == true,
+                onJumpToIssue = viewModel::jumpToIssue,
+                onPrevIssue = viewModel::prevIssue,
+                onNextIssue = viewModel::nextIssue,
+                onApplyFix = viewModel::applyQuickFix,
+                onApplyAllFixes = viewModel::applyAllQuickFixes,
+              )
+            }
+
             EditorStatusBar(
               line = currentLine,
               col = currentCol,
@@ -631,6 +651,151 @@ fun EditorScreen(
       onOpenSettings = { showSettings = true },
       onOpenAbout = { showAbout = true },
     )
+  }
+}
+
+@Composable
+private fun QuickFixBanner(
+  issues: List<SyntaxIssue>,
+  activeIndex: Int,
+  isReadOnly: Boolean,
+  onJumpToIssue: (Int) -> Unit,
+  onPrevIssue: () -> Unit,
+  onNextIssue: () -> Unit,
+  onApplyFix: (SyntaxIssue) -> Unit,
+  onApplyAllFixes: () -> Unit,
+) {
+  if (issues.isEmpty()) return
+  val palette = LocalEditorPalette.current
+  val strings = LocalStrings.current
+  val safeIndex = activeIndex.coerceIn(0, issues.lastIndex)
+  val issue = issues[safeIndex]
+  val fixableCount = issues.count { it.quickFix != null }
+  val errorColor = if (palette.isDark) Color(0xFFFF6B6B) else Color(0xFFDC2626)
+
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .background(palette.surfaceVariant)
+        .testTag("quick_fix_banner")
+  ) {
+    HorizontalDivider(thickness = 1.dp, color = errorColor.copy(alpha = 0.35f))
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(errorColor.copy(alpha = 0.08f))
+          .padding(horizontal = 8.dp, vertical = 5.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Row(
+        modifier =
+          Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { onJumpToIssue(safeIndex) }
+            .padding(horizontal = 4.dp, vertical = 3.dp)
+            .testTag("issue_message_btn"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.ErrorOutline,
+          contentDescription = strings.syntaxIssuesFound,
+          tint = errorColor,
+          modifier = Modifier.size(15.dp),
+        )
+        if (issues.size > 1) {
+          Text(
+            text = "${safeIndex + 1}/${issues.size}",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = errorColor,
+          )
+        }
+        Text(
+          text = "L${issue.lineNumber} • ${issue.message}",
+          fontSize = 11.5.sp,
+          color = palette.textPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (issues.size > 1) {
+        Icon(
+          imageVector = Icons.Default.KeyboardArrowUp,
+          contentDescription = "Previous issue",
+          tint = palette.textSecondary,
+          modifier =
+            Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .clickable(onClick = onPrevIssue)
+              .padding(4.dp)
+              .size(18.dp)
+              .testTag("prev_issue_btn"),
+        )
+        Icon(
+          imageVector = Icons.Default.KeyboardArrowDown,
+          contentDescription = "Next issue",
+          tint = palette.textSecondary,
+          modifier =
+            Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .clickable(onClick = onNextIssue)
+              .padding(4.dp)
+              .size(18.dp)
+              .testTag("next_issue_btn"),
+        )
+      }
+
+      if (!isReadOnly && issue.quickFix != null) {
+        Row(
+          modifier =
+            Modifier
+              .clip(RoundedCornerShape(8.dp))
+              .background(palette.accent.copy(alpha = 0.18f))
+              .clickable { onApplyFix(issue) }
+              .padding(horizontal = 9.dp, vertical = 5.dp)
+              .testTag("quick_fix_btn"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Default.AutoFixHigh,
+            contentDescription = strings.quickFixPrefix,
+            tint = palette.accent,
+            modifier = Modifier.size(14.dp),
+          )
+          Text(
+            text = "${strings.quickFixPrefix}: ${issue.quickFix.label}",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      if (!isReadOnly && fixableCount > 1) {
+        Text(
+          text = strings.fixAll,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textPrimary,
+          modifier =
+            Modifier
+              .clip(RoundedCornerShape(8.dp))
+              .background(palette.surface.copy(alpha = 0.9f))
+              .clickable(onClick = onApplyAllFixes)
+              .padding(horizontal = 8.dp, vertical = 5.dp)
+              .testTag("fix_all_btn"),
+        )
+      }
+    }
   }
 }
 

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.engine.EditorVisualTransformation
 import com.example.domain.engine.SyntaxHighlighter
+import com.example.domain.engine.SyntaxIssue
 import com.example.domain.model.CodeLanguage
 import com.example.domain.model.EditorFont
 import com.example.domain.model.FoldBlock
@@ -80,6 +81,7 @@ fun CodeEditorArea(
   activeMatchIndex: Int,
   foldBlocks: List<FoldBlock>,
   foldedStartLines: Set<Int>,
+  syntaxIssues: List<SyntaxIssue> = emptyList(),
   onToggleFold: (Int) -> Unit,
   onPinchZoom: (Float) -> Unit,
   modifier: Modifier = Modifier,
@@ -121,6 +123,7 @@ fun CodeEditorArea(
       activeMatchIndex,
       foldBlocks,
       foldedStartLines,
+      syntaxIssues,
     ) {
       EditorVisualTransformation(
         language = language,
@@ -131,8 +134,12 @@ fun CodeEditorArea(
         activeMatchIndex = activeMatchIndex,
         foldBlocks = foldBlocks,
         foldedStartLines = foldedStartLines,
+        syntaxIssues = syntaxIssues,
       )
     }
+
+  val errorLineNumbers =
+    remember(syntaxIssues) { syntaxIssues.map { it.lineNumber - 1 }.toSet() }
 
   val lineStarts = remember(value.text) { SyntaxHighlighter.buildLineStarts(value.text) }
   val totalLines = lineStarts.size
@@ -231,6 +238,7 @@ fun CodeEditorArea(
         activeLogicalLine = activeLogicalLine,
         foldStartMap = foldStartMap,
         foldedStartLines = foldedStartLines,
+        errorLineNumbers = errorLineNumbers,
         textLayoutResult = textLayoutResult,
         visualTransformation = visualTransformation,
         rawText = value.text,
@@ -311,6 +319,7 @@ private fun GutterColumn(
   activeLogicalLine: Int,
   foldStartMap: Map<Int, FoldBlock>,
   foldedStartLines: Set<Int>,
+  errorLineNumbers: Set<Int>,
   textLayoutResult: TextLayoutResult?,
   visualTransformation: EditorVisualTransformation,
   rawText: String,
@@ -349,6 +358,7 @@ private fun GutterColumn(
     content = {
       visibleLogicalLines.forEach { logicalLine ->
         val isActive = logicalLine == activeLogicalLine
+        val hasError = logicalLine in errorLineNumbers
         val foldBlock = foldStartMap[logicalLine]
         val isFolded = logicalLine in foldedStartLines
 
@@ -367,7 +377,12 @@ private fun GutterColumn(
         ) {
           Text(
             text = (logicalLine + 1).toString(),
-            color = if (isActive) palette.accent else palette.gutterText,
+            color =
+              when {
+                hasError -> Color(0xFFFF6B6B)
+                isActive -> palette.accent
+                else -> palette.gutterText
+              },
             fontFamily = fontFamily,
             fontSize = (fontSizeSp * 0.85f).sp,
             textAlign = TextAlign.End,

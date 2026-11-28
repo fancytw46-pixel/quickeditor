@@ -172,6 +172,7 @@ object SyntaxHighlighter {
     bracketPair: Pair<Int, Int>?,
     searchMatches: List<SearchMatch>,
     activeMatchIndex: Int,
+    syntaxIssues: List<SyntaxIssue> = emptyList(),
   ): AnnotatedString {
     val displayChars =
       if (!showInvisibles) {
@@ -231,6 +232,24 @@ object SyntaxHighlighter {
           )
         if (first in text.indices) addStyle(style, first, first + 1)
         if (second in text.indices) addStyle(style, second, second + 1)
+      }
+
+      // Syntax error span highlight (only the erroneous part, never the whole document)
+      val errorTextColor = if (palette.isDark) Color(0xFFFF6B6B) else Color(0xFFDC2626)
+      val errorBgColor = Color(0x36EF4444)
+      for (issue in syntaxIssues) {
+        if (issue.startOffset in 0 until issue.endOffset && issue.endOffset <= text.length) {
+          addStyle(
+            SpanStyle(
+              color = errorTextColor,
+              background = errorBgColor,
+              textDecoration = TextDecoration.Underline,
+              fontWeight = FontWeight.Medium,
+            ),
+            issue.startOffset,
+            issue.endOffset,
+          )
+        }
       }
 
       // Search matches highlight
@@ -681,6 +700,7 @@ class EditorVisualTransformation(
   private val activeMatchIndex: Int,
   private val foldBlocks: List<FoldBlock>,
   private val foldedStartLines: Set<Int>,
+  private val syntaxIssues: List<SyntaxIssue> = emptyList(),
 ) : VisualTransformation {
 
   override fun filter(text: AnnotatedString): TransformedText {
@@ -694,6 +714,7 @@ class EditorVisualTransformation(
         bracketPair = bracketPair,
         searchMatches = searchMatches,
         activeMatchIndex = activeMatchIndex,
+        syntaxIssues = syntaxIssues,
       )
 
     if (foldedStartLines.isEmpty() || foldBlocks.isEmpty()) {

@@ -149,6 +149,9 @@ data class AppStrings(
   val invalidJsonError: String,
   val upOneFolder: String,
   val allFilesFilter: String,
+  val quickFixPrefix: String,
+  val fixAll: String,
+  val syntaxIssuesFound: String,
 )
 
 val EnglishStrings =
@@ -298,6 +301,9 @@ val EnglishStrings =
     invalidJsonError = "Invalid JSON syntax",
     upOneFolder = "Up one folder",
     allFilesFilter = "Workspace",
+    quickFixPrefix = "Fix",
+    fixAll = "Fix All",
+    syntaxIssuesFound = "issue(s)",
   )
 
 val TurkishStrings =
@@ -447,6 +453,9 @@ val TurkishStrings =
     invalidJsonError = "Geçersiz JSON sözdizimi",
     upOneFolder = "Üst klasör",
     allFilesFilter = "Çalışma Alanı",
+    quickFixPrefix = "Düzelt",
+    fixAll = "Tümünü Düzelt",
+    syntaxIssuesFound = "sorun",
   )
 
 fun stringsFor(language: AppLanguage): AppStrings =

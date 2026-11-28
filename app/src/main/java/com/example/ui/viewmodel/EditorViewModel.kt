@@ -12,7 +12,9 @@ import com.example.data.repository.EditorRepository
 import com.example.domain.engine.CodeTransformEngine
 import com.example.domain.engine.EditSnapshot
 import com.example.domain.engine.MarkdownAndPdfEngine
+import com.example.domain.engine.SyntaxDiagnosticsEngine
 import com.example.domain.engine.SyntaxHighlighter
+import com.example.domain.engine.SyntaxIssue
 import com.example.domain.engine.TextCaseMode
 import com.example.domain.engine.UndoRedoHistory
 import com.example.domain.model.AppLanguage
@@ -32,6 +34,7 @@ import com.example.domain.model.SearchOptions
 import com.example.domain.model.TextEncoding
 import com.example.domain.model.WorkspaceEntry
 import com.example.domain.model.ZipEntryItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -44,6 +47,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -76,6 +80,8 @@ data class EditorUiState(
   val foldBlocks: List<FoldBlock> = emptyList(),
   val bracketPair: Pair<Int, Int>? = null,
   val detectedColors: List<ColorOccurrence> = emptyList(),
+  val syntaxIssues: List<SyntaxIssue> = emptyList(),
+  val activeIssueIndex: Int = 0,
   val explorerSection: ExplorerSection = ExplorerSection.FILES,
   val currentWorkspaceFolder: String = "",
   val workspaceEntries: List<WorkspaceEntry> = emptyList(),
@@ -96,6 +102,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
   private val repository = EditorRepository(application)
   private val undoHistories = mutableMapOf<String, UndoRedoHistory>()
   private var persistJob: Job? = null
+  private var diagnosticsJob: Job? = null
   private var untitledCounter = 1
 
   private val _uiState = MutableStateFlow(EditorUiState())
@@ -164,6 +171,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
           isLoading = false,
         )
       recomputeDerivedState()
+      scheduleDiagnostics(delayMs = 150L)
       refreshExplorer()
     }
   }
@@ -241,8 +249,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         activeTextFieldValue = tfv,
         canUndo = history.canUndo,
         canRedo = history.canRedo,
+        syntaxIssues = emptyList(),
+        activeIssueIndex = 0,
       )
     recomputeDerivedState()
+    scheduleDiagnostics(delayMs = 150L)
   }
 
   fun moveTab(fromIndex: Int, toIndex: Int) {
@@ -359,14 +370,19 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
       )
     val updatedTabs = state.tabs.map { if (it.id == tab.id) updatedTab else it }
 
+    val textChanged = oldTfv.text != newTfv.text
     _uiState.value =
       state.copy(
         tabs = updatedTabs,
         activeTextFieldValue = newTfv,
         canUndo = history.canUndo,
         canRedo = history.canRedo,
+        syntaxIssues = if (textChanged) emptyList() else state.syntaxIssues,
       )
     recomputeDerivedState()
+    if (textChanged) {
+      scheduleDiagnostics(delayMs = 450L)
+    }
     if (recordHistory || oldTfv.selection != newTfv.selection) {
       schedulePersistTabs()
     }
@@ -746,8 +762,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val state = _uiState.value
     val tab = state.activeTab ?: return
     val updated = tab.copy(language = language)
-    _uiState.value = state.copy(tabs = state.tabs.map { if (it.id == tab.id) updated else it })
+    _uiState.value = state.copy(
+      tabs = state.tabs.map { if (it.id == tab.id) updated else it },
+      syntaxIssues = emptyList(),
+      activeIssueIndex = 0,
+    )
     recomputeDerivedState()
+    scheduleDiagnostics(delayMs = 150L)
     schedulePersistTabs()
   }
 
@@ -1385,6 +1406,98 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         searchRegexError = regexErr,
         searchOptions = state.searchOptions.copy(activeMatchIndex = clampedIndex),
       )
+  }
+
+  fun jumpToIssue(index: Int) {
+    val issues = _uiState.value.syntaxIssues
+    if (index !in issues.indices) return
+    val issue = issues[index]
+    _uiState.value = _uiState.value.copy(activeIssueIndex = index)
+    val tfv = _uiState.value.activeTextFieldValue
+    val start = issue.startOffset.coerceIn(0, tfv.text.length)
+    val end = issue.endOffset.coerceIn(start, tfv.text.length)
+    applyNewTfv(tfv.copy(selection = TextRange(start, end)), recordHistory = false)
+  }
+
+  fun nextIssue() {
+    val issues = _uiState.value.syntaxIssues
+    if (issues.isEmpty()) return
+    jumpToIssue((_uiState.value.activeIssueIndex + 1) % issues.size)
+  }
+
+  fun prevIssue() {
+    val issues = _uiState.value.syntaxIssues
+    if (issues.isEmpty()) return
+    jumpToIssue((_uiState.value.activeIssueIndex - 1 + issues.size) % issues.size)
+  }
+
+  fun applyQuickFix(issue: SyntaxIssue) {
+    val state = _uiState.value
+    if (state.activeTab?.isReadOnly == true) return
+    val fix = issue.quickFix ?: return
+    val text = state.activeTextFieldValue.text
+    val s = fix.replaceStart.coerceIn(0, text.length)
+    val e = fix.replaceEnd.coerceIn(s, text.length)
+    val updated = text.replaceRange(s, e, fix.replacement)
+    val caret = (fix.newCursorOffset ?: (s + fix.replacement.length)).coerceIn(0, updated.length)
+    applyNewTfv(
+      TextFieldValue(updated, TextRange(caret)),
+      recordHistory = true,
+      forceSeparateUndo = true,
+    )
+    scheduleDiagnostics(delayMs = 100L)
+  }
+
+  fun applyAllQuickFixes() {
+    val state = _uiState.value
+    if (state.activeTab?.isReadOnly == true) return
+    val fixable = state.syntaxIssues.mapNotNull { it.quickFix }.sortedByDescending { it.replaceStart }
+    if (fixable.isEmpty()) return
+    var updated = state.activeTextFieldValue.text
+    var lastRangeEnd = Int.MAX_VALUE
+    var appliedCount = 0
+    for (fix in fixable) {
+      if (fix.replaceEnd > lastRangeEnd) continue
+      val s = fix.replaceStart.coerceIn(0, updated.length)
+      val e = fix.replaceEnd.coerceIn(s, updated.length)
+      updated = updated.replaceRange(s, e, fix.replacement)
+      lastRangeEnd = s
+      appliedCount++
+    }
+    if (appliedCount > 0) {
+      applyNewTfv(
+        TextFieldValue(updated, TextRange(0)),
+        recordHistory = true,
+        forceSeparateUndo = true,
+      )
+      scheduleDiagnostics(delayMs = 100L)
+      emitMessage("Applied $appliedCount fix(es)")
+    }
+  }
+
+  private fun scheduleDiagnostics(delayMs: Long) {
+    diagnosticsJob?.cancel()
+    diagnosticsJob =
+      viewModelScope.launch {
+        delay(delayMs)
+        val state = _uiState.value
+        val tab = state.activeTab ?: return@launch
+        val textSnapshot = state.activeTextFieldValue.text
+        val langSnapshot = tab.language
+        val tabIdSnapshot = tab.id
+        val issues =
+          withContext(Dispatchers.Default) {
+            SyntaxDiagnosticsEngine.analyze(textSnapshot, langSnapshot)
+          }
+        val latest = _uiState.value
+        if (latest.activeTabId == tabIdSnapshot && latest.activeTextFieldValue.text == textSnapshot) {
+          _uiState.value =
+            latest.copy(
+              syntaxIssues = issues,
+              activeIssueIndex = if (issues.isEmpty()) 0 else latest.activeIssueIndex.coerceIn(0, issues.lastIndex),
+            )
+        }
+      }
   }
 
   private fun refreshExplorer(
