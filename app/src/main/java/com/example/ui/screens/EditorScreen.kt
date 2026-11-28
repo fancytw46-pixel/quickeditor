@@ -41,8 +41,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -83,6 +81,7 @@ import com.example.ui.components.AboutVersionDialog
 import com.example.ui.components.CodeEditorArea
 import com.example.ui.components.ColorPickerAndPaletteDialog
 import com.example.ui.components.CustomizeSymbolBarDialog
+import com.example.ui.components.EditorToolsSheet
 import com.example.ui.components.EncodingAndLanguageDialog
 import com.example.ui.components.FileExplorerDrawer
 import com.example.ui.components.FindReplaceBar
@@ -298,44 +297,11 @@ fun EditorScreen(
                   )
                 }
               }
-              Box {
-                IconButton(
-                  onClick = { overflowOpen = true },
-                  modifier = Modifier.testTag("more_actions_btn"),
-                ) {
-                  Icon(Icons.Default.MoreVert, contentDescription = "More tools")
-                }
-                EditorOverflowMenu(
-                  expanded = overflowOpen,
-                  isReadOnly = activeTab?.isReadOnly == true,
-                  wordWrap = uiState.settings.wordWrap,
-                  showInvisibles = uiState.settings.showInvisibles,
-                  language = activeTab?.language ?: CodeLanguage.PLAIN_TEXT,
-                  onDismiss = { overflowOpen = false },
-                  onOpenFile = onLaunchOpenDocument,
-                  onSaveAs = { showSaveAsDialog = true },
-                  onDuplicate = viewModel::duplicateActiveTab,
-                  onRename = { showRenameTabDialog = true },
-                  onLivePreview = { showLivePreview = true },
-                  onToggleComment = viewModel::toggleLineComment,
-                  onFormatJsonPretty = { viewModel.formatJson(minify = false) },
-                  onMinifyJson = { viewModel.formatJson(minify = true) },
-                  onFormatXmlHtml = viewModel::formatXmlOrHtml,
-                  onOpenLineTools = { showLineToolsDialog = true },
-                  onExpandAllFolds = viewModel::expandAllFolds,
-                  onCollapseAllFolds = viewModel::collapseAllFolds,
-                  onGoToLine = { showGoToLine = true },
-                  onSnippets = { showSnippets = true },
-                  onColorPicker = { showColorPicker = true },
-                  onStats = { showStatistics = true },
-                  onToggleReadOnly = viewModel::toggleReadOnly,
-                  onToggleFocusMode = viewModel::toggleFocusMode,
-                  onToggleWordWrap = viewModel::toggleWordWrap,
-                  onToggleInvisibles = { viewModel.setShowInvisibles(!uiState.settings.showInvisibles) },
-                  onOpenThemes = { showThemePicker = true },
-                  onOpenSettings = { showSettings = true },
-                  onOpenAbout = { showAbout = true },
-                )
+              IconButton(
+                onClick = { overflowOpen = true },
+                modifier = Modifier.testTag("more_actions_btn"),
+              ) {
+                Icon(Icons.Default.MoreVert, contentDescription = "More tools")
               }
             },
             colors =
@@ -636,6 +602,41 @@ fun EditorScreen(
       onDismiss = { showLivePreview = false },
     )
   }
+
+  if (overflowOpen) {
+    EditorToolsSheet(
+      activeFileTitle = activeTab?.title ?: strings.appName,
+      activeThemeName = uiState.activeTheme.name,
+      isReadOnly = activeTab?.isReadOnly == true,
+      wordWrap = uiState.settings.wordWrap,
+      showInvisibles = uiState.settings.showInvisibles,
+      language = activeTab?.language ?: CodeLanguage.PLAIN_TEXT,
+      onDismiss = { overflowOpen = false },
+      onOpenFile = onLaunchOpenDocument,
+      onSaveAs = { showSaveAsDialog = true },
+      onDuplicate = viewModel::duplicateActiveTab,
+      onRename = { showRenameTabDialog = true },
+      onLivePreview = { showLivePreview = true },
+      onToggleComment = viewModel::toggleLineComment,
+      onFormatJsonPretty = { viewModel.formatJson(minify = false) },
+      onMinifyJson = { viewModel.formatJson(minify = true) },
+      onFormatXmlHtml = viewModel::formatXmlOrHtml,
+      onOpenLineTools = { showLineToolsDialog = true },
+      onExpandAllFolds = viewModel::expandAllFolds,
+      onCollapseAllFolds = viewModel::collapseAllFolds,
+      onGoToLine = { showGoToLine = true },
+      onSnippets = { showSnippets = true },
+      onColorPicker = { showColorPicker = true },
+      onStats = { showStatistics = true },
+      onToggleReadOnly = viewModel::toggleReadOnly,
+      onToggleFocusMode = viewModel::toggleFocusMode,
+      onToggleWordWrap = viewModel::toggleWordWrap,
+      onToggleInvisibles = { viewModel.setShowInvisibles(!uiState.settings.showInvisibles) },
+      onOpenThemes = { showThemePicker = true },
+      onOpenSettings = { showSettings = true },
+      onOpenAbout = { showAbout = true },
+    )
+  }
 }
 
 @Composable
@@ -655,6 +656,12 @@ private fun EditorStatusBar(
   val palette = LocalEditorPalette.current
   val strings = LocalStrings.current
   val scroll = rememberScrollState()
+  val compactIndent =
+    when {
+      indentLabel.startsWith("2") -> "2 Spc"
+      indentLabel.startsWith("4") -> "4 Spc"
+      else -> "Tab"
+    }
 
   Row(
     modifier =
@@ -662,148 +669,76 @@ private fun EditorStatusBar(
         .fillMaxWidth()
         .background(palette.surfaceVariant)
         .horizontalScroll(scroll)
-        .padding(horizontal = 10.dp, vertical = 5.dp),
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+        .padding(horizontal = 8.dp, vertical = 5.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(
-      text = "Ln $line, Col $col",
-      fontSize = 11.sp,
-      fontWeight = FontWeight.Medium,
-      color = palette.textPrimary,
-      modifier = Modifier.clickable(onClick = onGoToLine).testTag("status_ln_col"),
+    StatusPill(
+      text = "Ln $line:$col",
+      textColor = palette.textPrimary,
+      onClick = onGoToLine,
+      modifier = Modifier.testTag("status_ln_col"),
     )
-    Text(
+    StatusPill(
       text = language.displayName,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.SemiBold,
-      color = palette.accent,
-      modifier = Modifier.clickable(onClick = onOpenEncodingLanguage).testTag("status_language"),
+      textColor = palette.accent,
+      bold = true,
+      onClick = onOpenEncodingLanguage,
+      modifier = Modifier.testTag("status_language"),
     )
-    Text(
+    StatusPill(
       text = encodingLabel,
-      fontSize = 11.sp,
-      color = palette.textSecondary,
-      modifier = Modifier.clickable(onClick = onOpenEncodingLanguage),
+      textColor = palette.textSecondary,
+      onClick = onOpenEncodingLanguage,
     )
-    Text(
+    StatusPill(
       text = lineEndingLabel,
-      fontSize = 11.sp,
-      color = palette.textSecondary,
-      modifier = Modifier.clickable(onClick = onOpenEncodingLanguage),
+      textColor = palette.textSecondary,
+      onClick = onOpenEncodingLanguage,
     )
-    Text(
-      text = indentLabel,
-      fontSize = 11.sp,
-      color = palette.textSecondary,
-      modifier = Modifier.clickable(onClick = onOpenSettings),
+    StatusPill(
+      text = compactIndent,
+      textColor = palette.textSecondary,
+      onClick = onOpenSettings,
     )
     if (isReadOnly) {
-      Text(
+      StatusPill(
         text = strings.statusReadOnly,
-        fontSize = 10.5.sp,
-        fontWeight = FontWeight.Bold,
-        color = palette.operatorColor,
+        textColor = palette.operatorColor,
+        bold = true,
+        onClick = {},
       )
     }
-    Text(
+    StatusPill(
       text = "v.${BuildConfig.VERSION_NAME}",
-      fontSize = 11.sp,
-      color = palette.textSecondary,
-      modifier = Modifier.clickable(onClick = onOpenAbout).testTag("status_version"),
+      textColor = palette.textSecondary,
+      onClick = onOpenAbout,
+      modifier = Modifier.testTag("status_version"),
     )
   }
 }
 
 @Composable
-private fun EditorOverflowMenu(
-  expanded: Boolean,
-  isReadOnly: Boolean,
-  wordWrap: Boolean,
-  showInvisibles: Boolean,
-  language: CodeLanguage,
-  onDismiss: () -> Unit,
-  onOpenFile: () -> Unit,
-  onSaveAs: () -> Unit,
-  onDuplicate: () -> Unit,
-  onRename: () -> Unit,
-  onLivePreview: () -> Unit,
-  onToggleComment: () -> Unit,
-  onFormatJsonPretty: () -> Unit,
-  onMinifyJson: () -> Unit,
-  onFormatXmlHtml: () -> Unit,
-  onOpenLineTools: () -> Unit,
-  onExpandAllFolds: () -> Unit,
-  onCollapseAllFolds: () -> Unit,
-  onGoToLine: () -> Unit,
-  onSnippets: () -> Unit,
-  onColorPicker: () -> Unit,
-  onStats: () -> Unit,
-  onToggleReadOnly: () -> Unit,
-  onToggleFocusMode: () -> Unit,
-  onToggleWordWrap: () -> Unit,
-  onToggleInvisibles: () -> Unit,
-  onOpenThemes: () -> Unit,
-  onOpenSettings: () -> Unit,
-  onOpenAbout: () -> Unit,
+private fun StatusPill(
+  text: String,
+  textColor: androidx.compose.ui.graphics.Color,
+  bold: Boolean = false,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  val strings = LocalStrings.current
-  DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-    DropdownMenuItem(text = { Text(strings.openFile) }, onClick = { onDismiss(); onOpenFile() })
-    DropdownMenuItem(text = { Text(strings.saveAs) }, onClick = { onDismiss(); onSaveAs() })
-    DropdownMenuItem(text = { Text(strings.duplicateFile) }, onClick = { onDismiss(); onDuplicate() })
-    DropdownMenuItem(text = { Text(strings.rename) }, onClick = { onDismiss(); onRename() })
-    HorizontalDivider()
-    DropdownMenuItem(text = { Text(strings.preview) }, onClick = { onDismiss(); onLivePreview() })
-    DropdownMenuItem(text = { Text(strings.toggleComment) }, onClick = { onDismiss(); onToggleComment() })
-    DropdownMenuItem(text = { Text(strings.lineActions) }, onClick = { onDismiss(); onOpenLineTools() })
-    if (language == CodeLanguage.JSON || language == CodeLanguage.PLAIN_TEXT) {
-      DropdownMenuItem(text = { Text(strings.formatJsonPretty) }, onClick = { onDismiss(); onFormatJsonPretty() })
-      DropdownMenuItem(text = { Text(strings.minifyJson) }, onClick = { onDismiss(); onMinifyJson() })
-    }
-    if (language == CodeLanguage.XML || language == CodeLanguage.HTML || language == CodeLanguage.PLAIN_TEXT) {
-      DropdownMenuItem(text = { Text(strings.formatXmlHtml) }, onClick = { onDismiss(); onFormatXmlHtml() })
-    }
-    DropdownMenuItem(text = { Text(strings.collapseAllFolds) }, onClick = { onDismiss(); onCollapseAllFolds() })
-    DropdownMenuItem(text = { Text(strings.expandAllFolds) }, onClick = { onDismiss(); onExpandAllFolds() })
-    HorizontalDivider()
-    DropdownMenuItem(text = { Text(strings.goToLine) }, onClick = { onDismiss(); onGoToLine() })
-    DropdownMenuItem(text = { Text(strings.snippets) }, onClick = { onDismiss(); onSnippets() })
-    DropdownMenuItem(text = { Text(strings.colorPicker) }, onClick = { onDismiss(); onColorPicker() })
-    DropdownMenuItem(text = { Text(strings.statistics) }, onClick = { onDismiss(); onStats() })
-    HorizontalDivider()
-    DropdownMenuItem(
-      text = { Text("${strings.readOnlyMode}: ${if (isReadOnly) "ON" else "OFF"}") },
-      onClick = { onDismiss(); onToggleReadOnly() },
-    )
-    DropdownMenuItem(
-      text = { Text(strings.focusMode) },
-      leadingIcon = { Icon(Icons.Default.Fullscreen, contentDescription = null) },
-      onClick = { onDismiss(); onToggleFocusMode() },
-    )
-    DropdownMenuItem(
-      text = { Text("${strings.wordWrap}: ${if (wordWrap) "ON" else "OFF"}") },
-      onClick = { onDismiss(); onToggleWordWrap() },
-    )
-    DropdownMenuItem(
-      text = { Text("${strings.showInvisibles}: ${if (showInvisibles) "ON" else "OFF"}") },
-      onClick = { onDismiss(); onToggleInvisibles() },
-    )
-    DropdownMenuItem(
-      text = { Text(strings.themes) },
-      leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null) },
-      onClick = { onDismiss(); onOpenThemes() },
-    )
-    DropdownMenuItem(
-      text = { Text(strings.settings) },
-      leadingIcon = { Icon(Icons.Default.Code, contentDescription = null) },
-      onClick = { onDismiss(); onOpenSettings() },
-    )
-    DropdownMenuItem(
-      text = { Text("${strings.about} (${BuildConfig.VERSION_NAME})") },
-      onClick = { onDismiss(); onOpenAbout() },
-    )
-  }
+  val palette = LocalEditorPalette.current
+  Text(
+    text = text,
+    fontSize = 11.sp,
+    fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
+    color = textColor,
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(6.dp))
+        .background(palette.surface.copy(alpha = 0.7f))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 7.dp, vertical = 2.dp),
+  )
 }
 
 @Composable
