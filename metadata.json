@@ -1,0 +1,6 @@
+{
+  "name": "QuickEditor",
+  "description": "Modular Android code and text editor with multi-tab support, syntax highlighting, live HTML/Markdown preview, regex find & replace, themes, and file tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
